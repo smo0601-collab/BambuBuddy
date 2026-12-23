@@ -29,9 +29,9 @@ pio run -e cyd
 ## Neue Version veröffentlichen
 
 1. `FW_VERSION` in `include/config.h` erhöhen und den Commit nach `main` bringen.
-2. Einen Tag mit derselben Version setzen und hochladen: `git tag v1.8 && git push origin v1.8`
+2. Auf GitHub unter **Releases → Draft a new release** einen neuen Tag mit derselben Version anlegen (zum Beispiel `v1.8`) und auf **Publish release** klicken.
 
-GitHub Actions baut dann die Dateien und legt das Release an. Die Geräte finden es bei der nächsten Suche.
+GitHub Actions baut dann die Dateien und hängt sie nach einigen Minuten an das Release. Danach finden die Geräte das Update. Passt der Tag nicht zu `FW_VERSION`, bricht der Bau ab.
 
 ## Herkunft und Lizenz
 
