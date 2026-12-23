@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tag und FW_VERSION vergleichen
+        run: |
+          grep -qE "define FW_VERSION +\"${GITHUB_REF_NAME}\"" include/config.h || {
+            echo "::error::Der Tag ${GITHUB_REF_NAME} passt nicht zu FW_VERSION in include/config.h"; exit 1; }
+      - name: Bauen
+        run: |
+          pip install platformio==6.1.18
+          pio run -e cyd
+      - name: Dateien zusammenstellen
+        run: |
+          B=.pio/build/cyd; P=~/.platformio/packages; N=BambuBuddy-cyd-${GITHUB_REF_NAME}
+          pip install esptool==4.9.0
+          mkdir dist
+          cp $B/firmware.bin dist/$N-ota.bin
+          python -m esptool --chip esp32 merge_bin -o dist/$N-Full.bin \
+            0x1000 $B/bootloader.bin 0x8000 $B/partitions.bin \
+            0xe000 $P/framework-arduinoespressif32/tools/partitions/boot_app0.bin 0x10000 $B/firmware.bin
+          cd dist && sha256sum *.bin > SHA256SUMS.txt
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "BambuBuddy $GITHUB_REF_NAME" --generate-notes
+          fi
