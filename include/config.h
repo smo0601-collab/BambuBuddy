@@ -4,7 +4,7 @@
 // =============================================================================
 //  Firmware version
 // =============================================================================
-#define FW_VERSION          "v1.7"
+#define FW_VERSION          "v1.8"
 // Online updates come from the releases of this repository only.
 #define UPDATE_REPO         "smo0601-collab/BambuBuddy"
 

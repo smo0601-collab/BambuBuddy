@@ -16,6 +16,7 @@
 - **Druckverlauf** mit Dauer, Ergebnis und Statistik
 - **Kammerlicht** von Hand oder automatisch schalten
 - **Meldungen** über Lautsprecher und die RGB-LED auf der Rückseite
+- **Passwortschutz** für die Weboberfläche
 - **Online-Update** direkt aus der Weboberfläche
 
 ![Heizen, Filamentwechsel, Pause, Abbruch, Fehler und zwei Drucker](docs/bilder/display-zustaende.png)

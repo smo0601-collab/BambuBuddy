@@ -121,8 +121,26 @@ Neben der Verbindung findest du hier:
 - **WLAN:** anderes Netz, feste IP-Adresse oder ein Name im Netzwerk. Mit eingeschaltetem „.local-Name“ erreichst du das Gerät unter `http://bambubuddy.local`.
 - **Online-Update:** Dein Browser fragt einmal am Tag bei GitHub nach einer neuen Version. Installiert wird nur, wenn du es startest.
 - **Sicherung:** speichert deine Einstellungen als Datei. WLAN-Passwort und Cloud-Anmeldung sind nicht enthalten, der **LAN-Zugangscode schon**. Gib die Datei deshalb nicht weiter.
-- **Zugriffsschutz:** fragt vor dem Öffnen eine PIN ab. Hast du sie vergessen, zeigt das Display auf Knopfdruck eine Einmal-PIN.
-- **Werkseinstellungen:** löscht alles, auch WLAN, Drucker und Druckverlauf.
+- **Zugriffsschutz:** legt ein Passwort für die Weboberfläche fest, siehe unten.
+- **Werkseinstellungen:** löscht alles, auch WLAN, Drucker, Druckverlauf und Passwort.
+
+### Passwort für die Weboberfläche
+
+Ab Werk ist die Weboberfläche offen. So schützt du sie:
+
+1. Wähle unter **System → Zugriffsschutz** bei „Zugriff“ die Option **Mit Passwort**.
+2. Gib zweimal dasselbe Passwort mit 8 bis 64 Zeichen ein und tippe auf **Speichern**.
+
+Das Passwort gilt nur für die Weboberfläche. Das Display bleibt ohne Passwort bedienbar. Nach fünf falschen Eingaben ist die Anmeldung für eine Minute gesperrt, danach bei jedem weiteren Fehler länger.
+
+![Die Anmeldeseite](bilder/web-anmelden.png)
+
+**Passwort vergessen?** Tippe auf der Anmeldeseite auf **Passwort vergessen?**. Das Display zeigt dann zwei Minuten lang eine Einmal-PIN, mit der du dich anmeldest und ein neues Passwort festlegst. Wer das Display sehen kann, kommt also auch ohne Passwort hinein.
+
+Mit **Einmal-PIN am Display** gibt es kein festes Passwort: Bei jeder Anmeldung steht eine neue PIN auf dem Display.
+
+> [!IMPORTANT]
+> Die Verbindung ist unverschlüsselt. Nimm ein Passwort, das du sonst nirgends benutzt, und gib das Gerät nicht per Portfreigabe ins Internet frei. Einfache Statuswerte wie Fortschritt, Temperaturen und Druckername bleiben unter `/status` ohne Passwort lesbar.
 
 ## Probleme lösen
 

@@ -19,6 +19,8 @@ static const uint32_t SCREEN_PIN_MS = 120000;           // on-screen PIN lifetim
 static const uint32_t SHOWPIN_MIN_GAP_MS = 10000;       // no re-roll more often than this
 static const uint32_t SESSION_RAM_MS = 24UL * 3600000;  // "this browser session" tokens
 static const uint8_t  FREE_TRIES    = 5;
+static const uint8_t  PW_MIN_CHARS  = 8;
+static const uint8_t  PW_MAX_BYTES  = 192;              // 64 characters, other scripts take up to three bytes
 
 struct Session {
   char     tok[33];
@@ -63,10 +65,17 @@ static bool ctEqual(const uint8_t* a, const uint8_t* b, size_t n) {
   return d == 0;
 }
 
-static bool validPinFormat(const String& p, uint8_t minLen, uint8_t maxLen) {
-  if (p.length() < minLen || p.length() > maxLen) return false;
-  for (size_t i = 0; i < p.length(); i++) if (!isdigit((unsigned char)p[i])) return false;
-  return true;
+// Any characters are allowed except control characters. Length is counted in
+// characters, not bytes, so umlauts do not make a password look longer.
+static bool validPassword(const String& p) {
+  if (p.length() > PW_MAX_BYTES) return false;
+  size_t chars = 0;
+  for (size_t i = 0; i < p.length(); i++) {
+    uint8_t c = (uint8_t)p[i];
+    if (c < 0x20 || c == 0x7F) return false;
+    if ((c & 0xC0) != 0x80) chars++;
+  }
+  return chars >= PW_MIN_CHARS;
 }
 
 static bool screenPinLive() {
@@ -87,7 +96,7 @@ static bool screenPinMatches(const char* pin) {
 
 static bool lockedOut(uint32_t* secsLeft = nullptr) {
   if (g_fails < FREE_TRIES) return false;
-  long left = (long)(g_lockUntilMs - millis());
+  int32_t left = (int32_t)(g_lockUntilMs - millis());
   if (left <= 0) return false;
   if (secsLeft) *secsLeft = (uint32_t)(left + 999) / 1000;
   return true;
@@ -226,7 +235,7 @@ static void sendSessionCookie(const char* tok, uint16_t rememberDays) {
   server.sendHeader("Set-Cookie", v);
 }
 
-// HTTP Basic with the own PIN as password (any user name), for curl.
+// HTTP Basic with the web password (any user name), for curl.
 // 1 = valid, 0 = absent, -1 = present but wrong.
 static int basicAuthState() {
   if (g_mode != PA_OWN_PIN || !server.hasHeader("Authorization")) return 0;
@@ -234,7 +243,7 @@ static int basicAuthState() {
   if (!h.startsWith("Basic ")) return 0;
   String b64 = h.substring(6);
   b64.trim();
-  uint8_t dec[64];
+  uint8_t dec[PW_MAX_BYTES + 40];   // user name + ':' + password
   size_t olen = 0;
   if (mbedtls_base64_decode(dec, sizeof(dec) - 1, &olen, (const uint8_t*)b64.c_str(), b64.length()) != 0)
     return -1;
@@ -288,7 +297,7 @@ static void retireScreenPin() {
 //  Endpoints
 // ---------------------------------------------------------------------------
 static void handleShowPin() {
-  if (g_mode == PA_OFF || isAPMode()) { server.send(400, "text/plain", "Security is off"); return; }
+  if (g_mode == PA_OFF || isAPMode()) { server.send(400, "text/plain", "Der Zugriffsschutz ist aus."); return; }
   uint32_t left = 0;
   if (lockedOut(&left)) {
     server.send(429, "text/plain", String("Zu viele Versuche. Erneut in ") + left + " s.");
@@ -316,15 +325,17 @@ static void handleLogin() {
     server.send(429, "text/plain", String("Zu viele Versuche. Erneut in ") + left + " s.");
     return;
   }
-  String pin = server.arg("pin");
+  // The password is taken exactly as typed; only the one-time PIN is trimmed.
+  String pw = server.arg("pw");
+  String pin = pw;
   pin.trim();
   bool viaScreen = screenPinMatches(pin.c_str());
-  bool ok = viaScreen || (g_mode == PA_OWN_PIN && ownPinMatches(pin.c_str()));
+  bool ok = viaScreen || (g_mode == PA_OWN_PIN && pw.length() <= PW_MAX_BYTES && ownPinMatches(pw.c_str()));
   if (!ok) {
     noteFailure();
-    server.send(401, "text/plain", lockedOut(&left)
-                ? String("Falsche PIN. Gesperrt für ") + left + " s."
-                : String("Falsche PIN."));
+    String m = g_mode == PA_OWN_PIN ? "Falsches Passwort." : "Falsche PIN.";
+    if (lockedOut(&left)) { m += " Gesperrt für "; m += left; m += " s."; }
+    server.send(401, "text/plain", m);
     return;
   }
   g_fails = 0;
@@ -349,7 +360,7 @@ static void handleGetConfig() {
   if (!portalAuthGuard()) return;
   String j = "{\"mode\":";
   j += g_mode;
-  j += ",\"hasPin\":";
+  j += ",\"hasPw\":";
   j += g_hasPin ? "true" : "false";
   j += ",\"signedIn\":";
   j += sessionFromCookie() ? "true" : "false";
@@ -362,17 +373,16 @@ static void handleSetConfig() {
   if (!portalAuthGuard()) return;
   long m = server.arg("mode").toInt();
   if (m < PA_OFF || m > PA_SCREEN_PIN) { server.send(400, "text/plain", "Bad mode"); return; }
-  String pin = server.arg("pin");
-  pin.trim();
+  String pw = server.arg("pw");
   bool pinChanged = false;
-  if (pin.length()) {
-    if (!validPinFormat(pin, 4, 8)) { server.send(400, "text/plain", "Die PIN muss 4-8 Ziffern haben."); return; }
+  if (pw.length()) {
+    if (!validPassword(pw)) { server.send(400, "text/plain", "Das Passwort muss 8 bis 64 Zeichen haben."); return; }
     for (int i = 0; i < 8; i++) g_salt[i] = (uint8_t)(esp_random() & 0xFF);
-    hashPin(pin.c_str(), g_salt, g_hash);
+    hashPin(pw.c_str(), g_salt, g_hash);
     g_hasPin = true;
     pinChanged = true;
   }
-  if (m == PA_OWN_PIN && !g_hasPin) { server.send(400, "text/plain", "Bitte zuerst eine PIN festlegen."); return; }
+  if (m == PA_OWN_PIN && !g_hasPin) { server.send(400, "text/plain", "Bitte zuerst ein Passwort festlegen."); return; }
   const uint8_t prev = g_mode;
   g_mode = (uint8_t)m;
   saveConfig();
@@ -382,7 +392,7 @@ static void handleSetConfig() {
   if (g_mode == PA_OFF) {
     clearSessions();
   } else if (prev == PA_OFF || pinChanged) {
-    // Turning it on or changing the PIN signs every other browser out. The
+    // Turning it on or changing the password signs every other browser out. The
     // browser doing it gets a fresh 30-day session so it is not locked out.
     clearSessions();
     const char* tok = newSession(30);
@@ -436,7 +446,7 @@ function msg(t,bad){var m=el('msg');m.textContent=t;m.style.color=bad?'var(--dan
 function post(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b}).then(function(r){return r.text().then(function(t){return{ok:r.ok,t:t};});});}
 function showPin(){post('/auth/showpin','').then(function(r){if(r.ok){msg('Die PIN steht jetzt 2 Minuten lang auf dem Display.');el('pin').focus();}else msg(r.t,true);}).catch(function(){msg('Gerät nicht erreichbar.',true);});}
 function signIn(){var p=el('pin').value.trim();if(!p){msg('Bitte PIN eingeben.',true);return;}
-  post('/auth/login','pin='+encodeURIComponent(p)+'&remember='+el('rem').value).then(function(r){if(r.ok)location.reload();else{msg(r.t,true);el('pin').select();}}).catch(function(){msg('Gerät nicht erreichbar.',true);});}
+  post('/auth/login','pw='+encodeURIComponent(p)+'&remember='+el('rem').value).then(function(r){if(r.ok)location.reload();else{msg(r.t,true);el('pin').select();}}).catch(function(){msg('Gerät nicht erreichbar.',true);});}
 el('pin').addEventListener('keydown',function(e){if(e.key==='Enter')signIn();});
 el('lead').textContent=MODE==1?'Gib deine PIN ein. Vergessen? Lass dir eine Einmal-PIN am Gerät zeigen.':'Drücke „PIN am Gerät zeigen“ und gib dann die PIN vom Display ein.';
 </script></body></html>)rawliteral";

@@ -23,7 +23,7 @@ function h(tag, attrs, kids){
 }
 function toast(t){ var e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(function(){ e.classList.remove('show'); }, 2600); }
 function form(o){ var p = new URLSearchParams(); for (var k in o) if (o[k] != null) p.append(k, o[k]); return p; }
-/* Sitzung: Schlüssel aus der PIN-Anmeldung, bei jeder Anfrage mitgeschickt (kein Cookie nötig). */
+/* Sitzung: Schlüssel aus der Anmeldung, bei jeder Anfrage mitgeschickt (kein Cookie nötig). */
 function tokGet(){ try { return localStorage.getItem('bh-sess') || sessionStorage.getItem('bh-sess') || ''; } catch(e){ return ''; } }
 function tokSet(t, keep){ try { localStorage.removeItem('bh-sess'); sessionStorage.removeItem('bh-sess'); if (t) (keep ? localStorage : sessionStorage).setItem('bh-sess', t); } catch(e){} }
 function tokFrom(body, keep){ var m = /^OK:([0-9a-f]{32})/.exec(body || ''); if (m) tokSet(m[1], keep); }
@@ -755,18 +755,25 @@ function pgSystem(m){
   ]), dbgOut])));
   m.appendChild(h('p', {class:'foot'}, [document.createTextNode('BambuBuddy ' + dv.fw + ' · '), h('a', {href:'/licenses', target:'_blank', text:'Open-Source-Lizenzen'})]));
 }
+function pwOk(p){ var n = Array.from(p).length; return n >= 8 && n <= 64; }
 function securityCard(){
-  var mode = h('select'), pin = txt('', '4–8 Ziffern', 'password'), msg = h('div', {class:'msg'}), out = h('div', {class:'btns'});
-  [[0,'Offen, ohne PIN'],[1,'Eigene PIN'],[2,'PIN wird am Display angezeigt']].forEach(function(o){ mode.appendChild(h('option', {value:o[0], text:o[1]})); });
-  var pinRow = row('PIN', null, pin); pinRow.classList.add('hide');
-  var hasPin = false;
-  mode.addEventListener('change', function(){ pinRow.classList.toggle('hide', mode.value !== '1'); });
-  getJ('/auth/config').then(function(j){ hasPin = !!j.hasPin; mode.value = String(j.mode); pinRow.classList.toggle('hide', mode.value !== '1'); if (hasPin) pin.placeholder = 'leer lassen zum Behalten'; if (j.signedIn) out.appendChild(btn('Diesen Browser abmelden', function(){ post('/auth/logout').then(function(){ tokSet(''); location.reload(); }); })); }).catch(function(){});
-  return card('Zugriffsschutz', 'PIN abfragen, bevor jemand im Netzwerk diese Seite öffnen kann.', [row('Zugriff', null, mode), pinRow], h('div', null, [h('div', {class:'btns'}, [btn('Speichern', function(){
-    var m = mode.value, p = pin.value.trim();
-    if (m === '1' && !p && !hasPin) return msg.textContent = 'Bitte eine PIN eingeben.';
-    if (p && !/^[0-9]{4,8}$/.test(p)) return msg.textContent = 'Die PIN muss 4–8 Ziffern haben.';
-    post('/auth/config', {mode:m, pin: m === '1' && p ? p : null}).then(function(d){ if (d._ok === false){ msg.textContent = d.message; return; } tokFrom(d.message, true); pin.value = ''; msg.textContent = m === '0' ? 'Zugriffsschutz aus.' : 'Gespeichert. Dieser Browser bleibt angemeldet.'; saved(); });
+  function pwIn(ph){ var i = txt('', ph, 'password'); i.setAttribute('autocomplete', 'new-password'); i.setAttribute('maxlength', 64); return i; }
+  var mode = h('select'), pw = pwIn('mindestens 8 Zeichen'), pw2 = pwIn('noch einmal eingeben'), msg = h('div', {class:'msg'}), out = h('div', {class:'btns'});
+  [[0,'Offen, ohne Passwort'],[1,'Mit Passwort'],[2,'Einmal-PIN am Display']].forEach(function(o){ mode.appendChild(h('option', {value:o[0], text:o[1]})); });
+  var see = sw(false, function(v){ pw.type = pw2.type = v ? 'text' : 'password'; });
+  var rows = [row('Passwort', '8 bis 64 Zeichen, auch Buchstaben und Sonderzeichen.', pw), row('Passwort wiederholen', null, pw2), row('Passwort anzeigen', null, see)];
+  var hasPw = false;
+  function vis(){ rows.forEach(function(r){ r.classList.toggle('hide', mode.value !== '1'); }); }
+  function err(t){ msg.className = 'msg err'; msg.textContent = t; }
+  function keepHint(){ pw.placeholder = hasPw ? 'leer lassen zum Behalten' : 'mindestens 8 Zeichen'; }
+  vis(); mode.addEventListener('change', vis);
+  getJ('/auth/config').then(function(j){ hasPw = !!j.hasPw; mode.value = String(j.mode); vis(); keepHint(); if (j.signedIn) out.appendChild(btn('Diesen Browser abmelden', function(){ post('/auth/logout').then(function(){ tokSet(''); location.reload(); }); })); }).catch(function(){});
+  return card('Zugriffsschutz', 'Passwort für diese Weboberfläche. Das Display bleibt ohne Passwort bedienbar.', [row('Zugriff', null, mode)].concat(rows), h('div', null, [h('div', {class:'btns'}, [btn('Speichern', function(){
+    var m = mode.value, p = m === '1' ? pw.value.normalize('NFC') : '', p2 = pw2.value.normalize('NFC');
+    if (m === '1' && !p && (!hasPw || p2)) return err('Bitte ein Passwort eingeben.');
+    if (p && !pwOk(p)) return err('Das Passwort muss 8 bis 64 Zeichen haben.');
+    if (p && p !== p2) return err('Die beiden Passwörter sind nicht gleich.');
+    post('/auth/config', {mode:m, pw: p || null}).then(function(d){ if (d._ok === false) return err(d.message); tokFrom(d.message, true); if (p) hasPw = true; pw.value = pw2.value = ''; keepHint(); msg.className = 'msg ok'; msg.textContent = m === '0' ? 'Zugriffsschutz aus.' : 'Gespeichert. Dieser Browser bleibt angemeldet.' + (p ? ' Alle anderen wurden abgemeldet.' : ''); saved(); }).catch(function(e){ if (e !== 'auth') err('Gerät nicht erreichbar.'); });
   }, 'pri')]), out, msg]));
 }
 /* ---------- Online-Update: Version bei GitHub erfragen, das Gerät lädt selbst ---------- */
@@ -867,28 +874,30 @@ function waitReboot(){
 function showLogin(mode){
   if (loginShown) return; loginShown = true; clearTimeout(pollT);
   var app = $('app'); app.innerHTML = '';
-  var pin = h('input', {type:'password', inputmode:'numeric', maxlength:8, autocomplete:'current-password', placeholder:'PIN', style:'width:100%;font-size:20px;letter-spacing:4px;text-align:center'});
+  var byPin = mode === 2;
+  var pin = h('input', byPin ? {type:'text', inputmode:'numeric', maxlength:6, autocomplete:'one-time-code', placeholder:'PIN', style:'width:100%;font-size:20px;letter-spacing:4px;text-align:center'}
+                             : {type:'password', maxlength:64, autocomplete:'current-password', autocapitalize:'none', spellcheck:'false', placeholder:'Passwort', style:'width:100%;font-size:16px'});
   var keep = sel([[30,'30 Tage merken'],[7,'7 Tage merken'],[0,'Nur bis der Browser schließt']], 30, function(){});
   keep.style.maxWidth = '100%'; keep.style.width = '100%';
   var msg = h('div', {class:'msg'});
   function signIn(){
-    var p = pin.value.trim(); if (!p){ msg.className = 'msg err'; msg.textContent = 'Bitte PIN eingeben.'; return; }
+    var p = pin.value.normalize('NFC'); if (!p){ msg.className = 'msg err'; msg.textContent = byPin ? 'Bitte PIN eingeben.' : 'Bitte Passwort eingeben.'; return; }
     msg.className = 'msg'; msg.textContent = 'Prüfe…';
-    fetch('/auth/login', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'pin=' + encodeURIComponent(p) + '&remember=' + keep.value, credentials:'same-origin'})
+    fetch('/auth/login', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'pw=' + encodeURIComponent(p) + '&remember=' + keep.value, credentials:'same-origin'})
       .then(function(r){ return r.text().then(function(t){ return {ok:r.ok, t:t}; }); })
       .then(function(r){
-        if (!r.ok){ msg.className = 'msg err'; msg.textContent = r.t || 'Falsche PIN.'; pin.select(); return; }
+        if (!r.ok){ msg.className = 'msg err'; msg.textContent = r.t || 'Anmeldung fehlgeschlagen.'; pin.select(); return; }
         tokFrom(r.t, keep.value !== '0'); loginShown = false; start();
       }).catch(function(){ msg.className = 'msg err'; msg.textContent = 'Gerät nicht erreichbar.'; });
   }
   pin.addEventListener('keydown', function(e){ if (e.key === 'Enter') signIn(); });
-  var showBtn = btn('PIN am Display zeigen', function(){
-    fetch('/auth/showpin', {method:'POST'}).then(function(r){ return r.text().then(function(t){ msg.className = r.ok ? 'msg ok' : 'msg err'; msg.textContent = r.ok ? 'Die PIN steht jetzt 2 Minuten auf dem Display.' : t; pin.focus(); }); });
+  var showBtn = btn(byPin ? 'PIN am Display zeigen' : 'Passwort vergessen?', function(){
+    fetch('/auth/showpin', {method:'POST'}).then(function(r){ return r.text().then(function(t){ msg.className = r.ok ? 'msg ok' : 'msg err'; msg.textContent = r.ok ? (byPin ? 'Die PIN steht jetzt 2 Minuten auf dem Display.' : 'Auf dem Display steht jetzt 2 Minuten lang eine Einmal-PIN. Gib sie oben statt des Passworts ein.') : t; if (r.ok) pin.value = ''; pin.focus(); }); }).catch(function(){ msg.className = 'msg err'; msg.textContent = 'Gerät nicht erreichbar.'; });
   });
   app.appendChild(h('main', {style:'max-width:380px;margin-top:10vh'}, [
     h('div', {style:'display:flex;align-items:center;gap:10px;margin-bottom:16px'}, [h('div', {class:'logo', text:'B'}), h('span', {class:'brand', text:'BambuBuddy'})]),
-    card('Anmelden', mode === 2 ? 'Tippe auf „PIN am Display zeigen“ und gib dann die PIN vom Display ein.' : 'Gib deine PIN ein. Vergessen? Lass dir eine Einmal-PIN am Display zeigen.', [
-      h('div', {class:'row stack first'}, [pin]), h('div', {class:'row stack'}, [keep])
+    card('Anmelden', byPin ? 'Tippe auf „PIN am Display zeigen“ und gib dann die PIN vom Display ein.' : 'Gib das Passwort für die Weboberfläche ein.', [
+      h('div', {class:'row stack first'}, [pin]), byPin ? null : row('Passwort anzeigen', null, sw(false, function(v){ pin.type = v ? 'text' : 'password'; })), h('div', {class:'row stack'}, [keep])
     ], h('div', null, [h('div', {class:'btns'}, [btn('Anmelden', signIn, 'pri'), showBtn]), msg]))
   ]));
   pin.focus();
